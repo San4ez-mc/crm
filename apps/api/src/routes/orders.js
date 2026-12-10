@@ -401,6 +401,8 @@ router.patch('/orders/:id', asyncHandler(async (req, res) => {
       ...acceptPatch,
       ...(b.contactName !== undefined ? { contactName: b.contactName ? String(b.contactName) : null } : {}),
       ...(b.contactIg !== undefined ? { contactIg: igOrNull(b.contactIg) } : {}),
+      // Бот у Viber бере заявку з сайту собі (10.12.2026): далі він веде ЦЮ картку, а не створює другу. Чужу прив'язку не перезаписуємо.
+      ...(b.funnelSessionId && !existing.funnelSessionId ? { funnelSessionId: String(b.funnelSessionId) } : {}),
       ...(b.stageId !== undefined ? { stageId: b.stageId } : {}),
       ...(b.managerComment !== undefined ? { managerComment: b.managerComment } : {}),
       ...(b.shipping !== undefined ? { shipping: b.shipping } : {}),
