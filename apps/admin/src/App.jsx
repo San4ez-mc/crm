@@ -19,6 +19,7 @@ import DailyAnalyticsPage from './pages/DailyAnalyticsPage';
 import AdSpendPage from './pages/AdSpendPage';
 import AdSpendDetailPage from './pages/AdSpendDetailPage';
 import AdsPage from './pages/AdsPage';
+import ShowcasePage from './pages/ShowcasePage';
 import PaymentsPage from './pages/PaymentsPage';
 import ProductExpensesPage from './pages/ProductExpensesPage';
 import SettingsGeneralPage from './pages/SettingsGeneralPage';
@@ -58,6 +59,7 @@ export default function App() {
             <Route path="/funnel-analytics" element={<FunnelAnalyticsPage />} />
             <Route path="/daily-analytics" element={<DailyAnalyticsPage />} />
             <Route path="/ads" element={<AdsPage />} />
+            <Route path="/showcase" element={<ShowcasePage />} />
             <Route path="/ad-spend" element={<AdSpendPage />} />
             <Route path="/ad-spend/:id" element={<AdSpendDetailPage />} />
             <Route path="/payments" element={<PaymentsPage />} />

@@ -5,6 +5,7 @@
 // з Bearer tenant.apiKey — MCP працює крос-тенантно з explicit tenantId в кожному тулі.
 const { db } = require('@crm/db');
 const { NotFoundError, ValidationError, ConflictError } = require('@crm/errors');
+const { listShowcase, saveShowcase } = require('../../api/src/lib/showcase');
 const { normalizeQuestionFlow } = require('../../api/src/lib/questionFlow'); // питання категорії з умовами (21.11)
 const { normalizeFitChart, normalizeSizeRules } = require('../../api/src/lib/sizeFit'); // розміри як дані (2026-10-18) — той самий формат, що в API
 
@@ -87,6 +88,8 @@ const TOOLS = [
   { name: 'delete_supplier', description: 'Видалити постачальника (лише якщо немає товарів).', inputSchema: { type: 'object', properties: { supplierId: { type: 'string' } }, required: ['supplierId'] } },
 
   // ── Fop (ФОП для прийому оплат) — окремо per-tenant ─────────────────
+  { name: 'get_showcase', description: '«Популярні товари»: які товари сайт магазину показує в блоці популярних, по порядку.', inputSchema: { type: 'object', properties: { tenantId: { type: 'string' } }, required: ['tenantId'] } },
+  { name: 'update_showcase', description: 'Замінити список «Популярні товари» цілком: productIds у порядку показу (порожній масив — очистити, тоді сайт сам вирішує, що показати).', inputSchema: { type: 'object', properties: { tenantId: { type: 'string' }, productIds: { type: 'array', items: { type: 'string' } } }, required: ['tenantId', 'productIds'] } },
   { name: 'list_fops', description: 'ФОПи tenant.', inputSchema: { type: 'object', properties: { tenantId: { type: 'string' } }, required: ['tenantId'] } },
   { name: 'create_fop', description: 'Створити ФОП.', inputSchema: { type: 'object', properties: { tenantId: { type: 'string' }, name: { type: 'string' }, iban: { type: 'string' }, cardNumber: { type: 'string', description: 'Номер картки для card-to-card оплати (окрім IBAN)' }, cardComment: { type: 'string', description: 'Підпис до картки в повідомленні бота (отримувач, банк) — замість назви ФОП, якщо заповнено' }, taxId: { type: 'string', description: 'ІПН' }, monobankToken: { type: 'string' } }, required: ['tenantId', 'name'] } },
   { name: 'update_fop', description: 'Оновити ФОП. isActive:true робить його єдиним активним для tenant (деактивує інші).', inputSchema: { type: 'object', properties: { fopId: { type: 'string' }, name: { type: 'string' }, iban: { type: 'string' }, cardNumber: { type: 'string' }, cardComment: { type: 'string' }, taxId: { type: 'string' }, monobankToken: { type: 'string' }, isActive: { type: 'boolean' } }, required: ['fopId'] } },
@@ -193,6 +196,10 @@ async function callTool(name, args = {}) {
       return { id: args.categoryId, deleted: true };
     }
 
+    case 'get_showcase':
+      return listShowcase(args.tenantId);
+    case 'update_showcase':
+      return saveShowcase(args.tenantId, args.productIds);
     case 'list_suppliers':
       return db.supplier.findMany({ where: { tenantId: args.tenantId }, orderBy: { name: 'asc' } });
     case 'create_supplier':

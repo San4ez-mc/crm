@@ -2,7 +2,7 @@
 // pageIds з /me: [] = усі розділи; непорожній — лише перелічені (напр. менеджери: замовлення, покупці, повернення).
 // Сервер перевіряє те саме (api/src/lib/pageAccess.js) — тут лише щоб не показувати закрите.
 const PAGE_BY_PATH = [
-  ['/products', 'products'], ['/sets', 'sets'], ['/categories', 'categories'], ['/suppliers', 'suppliers'], ['/knowledge', 'knowledge'],
+  ['/products', 'products'], ['/showcase', 'products'], ['/sets', 'sets'], ['/categories', 'categories'], ['/suppliers', 'suppliers'], ['/knowledge', 'knowledge'],
   ['/pipelines', 'pipelines'], ['/orders', 'orders'], ['/buyers', 'buyers'], ['/returns', 'returns'],
   ['/analytics', 'analytics'], ['/funnel-analytics', 'funnel-analytics'], ['/daily-analytics', 'daily-analytics'],
   ['/ad-spend', 'ad-spend'], ['/ads', 'ads'], ['/payments', 'payments'], ['/product-expenses', 'product-expenses'],

@@ -6,6 +6,7 @@ const { db } = require('@crm/db');
 const asyncHandler = require('../middleware/asyncHandler');
 const { ValidationError, AuthError, NotFoundError } = require('@crm/errors');
 const { offerEffectiveSizes, offerInStock } = require('../lib/productView');
+const { showcasePositions } = require('../lib/showcase');
 
 const router = express.Router();
 
@@ -39,14 +40,14 @@ const INCLUDE = {
   setOf: { include: { componentProduct: { select: { name: true, customerName: true, sku: true, outOfStock: true } } } },
 };
 
-/** Лише безпечні поля для вітрини. */
-function publicProduct(p) {
+/** Лише безпечні поля для вітрини. hit — номер у списку «Популярні товари» або null. */
+function publicProduct(p, hits) {
   return {
     id: p.id, sku: p.sku, name: p.customerName || p.name, price: Number(p.price),
     bulkPricing: Array.isArray(p.bulkPricing) ? p.bulkPricing : [],
     category: p.category ? { id: p.category.id, name: p.category.name } : null,
     description: p.presentationText || '', images: p.images || [], thumbnail: p.thumbnailUrl || (p.images && p.images[0]) || null,
-    isSet: !!p.isSet, inStock: !p.outOfStock,
+    isSet: !!p.isSet, inStock: !p.outOfStock, hit: hits.get(p.id) || null,
     sizes: p.sizes || [], sizeChartImage: p.sizeChartImage || null, sizeChart: p.sizeChartData || null,
     colors: (p.offers || []).map((o) => ({
       id: o.id, sku: o.sku || null,
@@ -71,12 +72,13 @@ router.get('/public/products', asyncHandler(async (req, res) => {
     ...(isSet !== undefined ? { isSet: isSet === 'true' || isSet === '1' } : {}),
     ...(q ? { OR: [{ name: { contains: str(q, 80), mode: 'insensitive' } }, { customerName: { contains: str(q, 80), mode: 'insensitive' } }, { sku: { contains: str(q, 80), mode: 'insensitive' } }] } : {}),
   };
-  const [items, total] = await Promise.all([
+  const [items, total, hits] = await Promise.all([
     db.product.findMany({ where, include: INCLUDE, orderBy: { updatedAt: 'desc' }, take, skip }),
     db.product.count({ where }),
+    showcasePositions(tenant.id),
   ]);
   res.set('Cache-Control', 'public, max-age=60');
-  res.json({ ok: true, data: items.map(publicProduct), meta: { total, take, skip } });
+  res.json({ ok: true, data: items.map((p) => publicProduct(p, hits)), meta: { total, take, skip } });
 }));
 
 // GET /api/public/products/:idOrSku?key=…
@@ -87,7 +89,7 @@ router.get('/public/products/:idOrSku', asyncHandler(async (req, res) => {
   const p = await db.product.findFirst({ where: { tenantId: tenant.id, OR: [{ id: v }, { sku: v }] }, include: INCLUDE });
   if (!p) throw new NotFoundError('Product', v);
   res.set('Cache-Control', 'public, max-age=60');
-  res.json({ ok: true, data: publicProduct(p) });
+  res.json({ ok: true, data: publicProduct(p, await showcasePositions(tenant.id)) });
 }));
 
 // GET /api/public/categories?key=…  (лише категорії, у яких є товари в наявності)

@@ -82,6 +82,7 @@ model Tenant {
   productChangeLog ProductChangeLog[]
   crmChecks        CrmCheck[]
   catalogSync      CatalogSync?
+  showcaseItems    ShowcaseItem[]
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -328,6 +329,7 @@ model Product {
   orderItems      OrderItem[]
   ads             Ad[]
   productExpense  ProductExpense?
+  showcaseItem    ShowcaseItem?
   knowledgeEntries KnowledgeEntry[]
   changeLog       ProductChangeLog[]
 
@@ -867,4 +869,18 @@ model UserTour {
   seenAt  DateTime @default(now())
 
   @@unique([userId, tourKey])
+}
+
+// «Популярні товари» (2026-12-14, Edits Олексія): впорядкований список товарів для блоку популярних на сайті магазину. Окрема таблиця, а не
+// поле товару, щоб зміна списку не міняла updatedAt товарів (від нього залежить порядок каталогу на сайті).
+model ShowcaseItem {
+  id        String   @id @default(uuid())
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  productId String   @unique
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  position  Int
+  createdAt DateTime @default(now())
+
+  @@index([tenantId, position])
 }

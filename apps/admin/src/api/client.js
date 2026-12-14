@@ -164,6 +164,8 @@ export const api = {
   getFunnelSummary: (params = {}) => get(`/funnel-events/summary?${new URLSearchParams(params)}`),
   getFunnelStuck: (params = {}) => get(`/funnel-events/stuck?${new URLSearchParams(params)}`),
 
+  getShowcase: () => get('/showcase'),
+  saveShowcase: (productIds) => put('/showcase', { productIds }),
   listProductExpenses: (params = {}) => get(`/product-expenses?${new URLSearchParams(params)}`),
   updateProductExpense: (productId, data) => put(`/product-expenses/${productId}`, data),
 

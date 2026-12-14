@@ -10,6 +10,7 @@ const SECTIONS = [
     { to: '/products', label: 'Товари' },
     { to: '/sets', label: 'Комплекти' },
     { to: '/categories', label: 'Категорії' },
+    { to: '/showcase', label: 'Популярні товари' },
     { to: '/suppliers', label: 'Постачальники' },
     { to: '/knowledge', label: 'База знань' },
   ] },
