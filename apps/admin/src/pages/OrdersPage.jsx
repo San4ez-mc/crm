@@ -34,6 +34,7 @@ export default function OrdersPage() {
   const [ads, setAds] = useState([]);
   const [q, setQ] = useState('');
   const [adId, setAdId] = useState('');
+  const [hasTtn, setHasTtn] = useState(''); // '' — усі, '1' — є накладна, '0' — оформлені без накладної (10.12, власник)
   // 2026-09-12 (власник: "інакше тисячі карток") — фільтр по ДАТІ ПЕРШОГО КОНТАКТУ, за замовчуванням
   // завжди останні 7 днів від сьогодні (свіжий mount = свіже вікно, не застаріла дата).
   const _todayStr = () => new Date().toISOString().slice(0, 10);
@@ -62,6 +63,7 @@ export default function OrdersPage() {
     const params = {};
     if (q) params.q = q;
     if (adId === '__none') params.noAd = '1'; else if (adId) params.adId = adId;
+    if (hasTtn) params.hasTtn = hasTtn;
     if (ftFrom) params.ftFrom = ftFrom;
     if (ftTo) params.ftTo = ftTo;
     if (showDeleted) params.deleted = '1';
@@ -76,7 +78,7 @@ export default function OrdersPage() {
   // Зведення й фільтр по статусу — лише для таблиці (4.11, Олексій: «в канбані цього не треба»); у дошці стадії — це самі колонки.
   const [stageFilter, setStageFilter] = useState('');
   const activeStage = view === 'table' ? stageFilter : '';
-  useEffect(() => { if (view === 'table') loadSummary(); }, [view, q, adId, ftFrom, ftTo, showDeleted]);
+  useEffect(() => { if (view === 'table') loadSummary(); }, [view, q, adId, hasTtn, ftFrom, ftTo, showDeleted]);
 
   const [exporting, setExporting] = useState(false);
   async function exportXlsx() {
@@ -87,20 +89,14 @@ export default function OrdersPage() {
   async function load() {
     setError('');
     try {
-      const params = {};
-      if (q) params.q = q;
-      if (adId === '__none') params.noAd = '1'; else if (adId) params.adId = adId;
-      if (ftFrom) params.ftFrom = ftFrom;
-      if (ftTo) params.ftTo = ftTo;
-      if (showDeleted) params.deleted = '1';
-      if (activeStage) params.stageId = activeStage;
+      const params = { ...filterParams(), ...(activeStage ? { stageId: activeStage } : {}) };
       const [o, p] = await Promise.all([api.listOrders(params), api.listPipelines()]);
       setOrders(o.data);
       setPipelines(p.data);
       setPipelineId((prev) => (prev && p.data.some((pl) => pl.id === prev) ? prev : p.data[0]?.id || ''));
     } catch (e) { setError(e.message); }
   }
-  useEffect(() => { load(); }, [q, adId, ftFrom, ftTo, activeStage, showDeleted]);
+  useEffect(() => { load(); }, [q, adId, hasTtn, ftFrom, ftTo, activeStage, showDeleted]);
 
   const currentPipeline = pipelines.find((p) => p.id === pipelineId);
   const stages = currentPipeline?.stages || [];
@@ -116,12 +112,7 @@ export default function OrdersPage() {
   async function loadBoard(stageList) {
     if (!stageList.length) return;
     try {
-      const params = {};
-      if (q) params.q = q;
-      if (adId === '__none') params.noAd = '1'; else if (adId) params.adId = adId;
-      if (ftFrom) params.ftFrom = ftFrom;
-      if (ftTo) params.ftTo = ftTo;
-      if (showDeleted) params.deleted = '1';
+      const params = filterParams();
       const results = await Promise.all(stageList.map((s) => api.listOrders({ ...params, stageId: s.id, take: 200 })));
       const next = {};
       stageList.forEach((s, i) => { next[s.id] = results[i].data; });
@@ -132,7 +123,7 @@ export default function OrdersPage() {
     if (view !== 'board') return;
     loadBoard(stages);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, pipelineId, q, adId, ftFrom, ftTo, showDeleted, stages.map((s) => s.id).join(',')]);
+  }, [view, pipelineId, q, adId, hasTtn, ftFrom, ftTo, showDeleted, stages.map((s) => s.id).join(',')]);
 
   // 31.10 (менеджери: «ТТН зникає після закриття картки»): дошка — вигляд за замовчуванням і вантажиться ОКРЕМО від таблиці. Картка
   // оновлювала лише таблицю (load), а дошка лишалась зі старими замовленнями — після збереження ТТН (і коментаря, дати, «Хто оформив»,
@@ -191,7 +182,7 @@ export default function OrdersPage() {
           щоб на wrap завжди падала ЦІЛА група, а не розривалась посередині. */}
       {/* 1.11 (власник, скріншот): Input має w-full за замовчуванням і перебивав w-64/w-56 — пошук і реклама розтягувались на весь рядок, а дата
           падала на третій. Тепер сітка: широкий — пошук | реклама | дата в один рядок; середній — пошук | реклама, дата під ними; вузький — стовпчик. */}
-      <div className="mb-4 grid grid-cols-1 items-center gap-3 md:grid-cols-[minmax(0,1fr)_15rem] xl:grid-cols-[minmax(0,1fr)_15rem_auto]">
+      <div className="mb-4 grid grid-cols-1 items-center gap-3 md:grid-cols-[minmax(0,1fr)_15rem_13rem] 2xl:grid-cols-[minmax(0,1fr)_15rem_13rem_auto]">
         <Input placeholder="Пошук: імʼя, телефон, ТТН, Instagram (посилання або @нік)…" title="Можна вставити посилання на профіль Instagram — шукає за нікнеймом" value={q} onChange={(e) => setQ(e.target.value)} />
         <Select value={adId} onChange={(e) => setAdId(e.target.value)}>
           <option value="">Усі оголошення</option>
@@ -199,7 +190,12 @@ export default function OrdersPage() {
           <option value="__none">Без реклами (вказати вручну)</option>
           {ads.map((a) => <option key={a.id} value={a.id}>{a.name || a.externalId || a.id.slice(0, 8)}</option>)}
         </Select>
-        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/60 px-3 py-1.5 md:col-span-2 xl:col-span-1">
+        <Select value={hasTtn} onChange={(e) => setHasTtn(e.target.value)} title="Фільтр за номером накладної (ТТН). «Без накладної» показує лише оформлені замовлення" aria-label="Накладна">
+          <option value="">Накладна: усі</option>
+          <option value="1">Є номер накладної</option>
+          <option value="0">Без накладної</option>
+        </Select>
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/60 px-3 py-1.5 md:col-span-3 2xl:col-span-1">
           <span className="whitespace-nowrap text-xs font-medium text-slate-400" title="Замовлення — за датою оформлення (її можна змінити в картці), розмови без замовлення — за датою розмови">Дата</span>
           <Input type="date" className="!w-auto" value={ftFrom} onChange={(e) => setFtFrom(e.target.value)} />
           <span className="text-slate-600">—</span>

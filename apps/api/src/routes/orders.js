@@ -86,6 +86,9 @@ function buildOrdersWhere(tenantId, query) {
   // і мовчки пропускала решту. Тепер вона просить лише оформлені (є покупець) і без ТТН.
   if (query.placed === '1') andClauses.push({ buyerId: { not: null } });
   if (query.noTtn === '1') andClauses.push({ ttn: { isEmpty: true } });
+  // 10.12 (власник): фільтр сторінки «є накладна / нема». «Нема» — лише оформлені (є покупець): у карток розмов накладної не буває, вони затопили б список.
+  if (query.hasTtn === '1') andClauses.push({ NOT: { ttn: { isEmpty: true } } });
+  if (query.hasTtn === '0') andClauses.push({ buyerId: { not: null }, ttn: { isEmpty: true } });
   // 2026-09-12 (КРИТИЧНО, живий баг знайдено одразу після деплою): firstTouchAt історично НІКОЛИ не
   // заповнювався воронкою (усі існуючі замовлення мають firstTouchAt=null) — фільтр по НЬОМУ напряму
   // ховав би АБСОЛЮТНО ВСІ замовлення, щойно власник відкрив би дошку (дефолт = останні 7 днів).
