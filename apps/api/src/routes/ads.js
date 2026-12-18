@@ -6,7 +6,7 @@ const { db } = require('@crm/db');
 const asyncHandler = require('../middleware/asyncHandler');
 const { ValidationError, NotFoundError } = require('@crm/errors');
 const { parseFrom, parseTo, kyivDayKey, dayRange } = require('../lib/dateRange');
-const { loadExpenseMap, marginPerOrderItem, ORDER_PLACED_WHERE, REAL_SALE_ORDER_WHERE, LEAD_WHERE, placedAtOf } = require('../lib/margin');
+const { loadExpenseMap, marginPerOrderItem, ORDER_PLACED_WHERE, REAL_SALE_ORDER_WHERE, LEAD_WHERE, placedAtOf, isReturnedOrder } = require('../lib/margin');
 const { findOrCreateAdByExternalId } = require('../lib/adAttribution');
 const { linkAdVariantsFor, linkAllAdVariants, relinkVariantsByExternalId, propagateProductToVariants } = require('../lib/adVariants');
 const { ensureFreshUsdRate, rowToUAH } = require('../lib/currency');
@@ -41,7 +41,7 @@ async function computeAdStatsBatch(tenantId, ads, dateWhere, expenseByProduct, u
       select: {
         id: true, createdAt: true, placedAt: true, isRefused: true, ttn: true, ttnStatus: true, stage: { select: { name: true } }, firstTouchAdId: true, funnelSessionId: true, contactIg: true, contactName: true,
         buyer: { select: { fullName: true, igUsername: true, phone: true } },
-        returns: { select: { id: true } },
+        returns: { select: { id: true, type: true, status: true } },
         items: { select: { productId: true, name: true, price: true, quantity: true, components: true, product: { select: { name: true } } } },
       },
       orderBy: { placedAt: 'desc' },
@@ -70,7 +70,7 @@ function statsFromData(ad, spend, contacts, orders, expenseByProduct, refusalPct
   const pickedUp = orders.filter((o) => !o.isRefused);
   const ordersPickedUp = pickedUp.length;
   const refusedCount = ordersCreated - ordersPickedUp;
-  const revenueOrders = pickedUp.filter((o) => o.returns.length === 0); // "фактична" виручка — без відмов і без повернень
+  const revenueOrders = pickedUp.filter((o) => !isReturnedOrder(o)); // "фактична" виручка — без відмов і без повернень
 
   let revenue = 0, margin = 0;
   // «З відмовами» (Edits 537c402a): посилки, які ще не забрали (очікує / в дорозі / на пошті), можуть повернутись — їхню маржу

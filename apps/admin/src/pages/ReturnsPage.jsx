@@ -5,7 +5,8 @@ import { PageHeader, Button, Select, Field, Textarea, Card, EmptyState, ErrorBan
 import Modal from '../components/common/Modal';
 
 const STATUS_COLOR = { new: 'amber', confirmed: 'teal', completed: 'green' };
-const STATUS_LABEL = { new: 'нове', confirmed: 'підтверджено', completed: 'завершено' };
+// «Очікує підтвердження» — бот лише записав бажання клієнта: у звітах і на дошці воно нічого не змінює, доки менеджер не підтвердить.
+const STATUS_LABEL = { new: 'очікує підтвердження', confirmed: 'підтверджено', completed: 'завершено' };
 const TYPE_LABEL = { return: 'повернення', exchange: 'обмін' };
 
 export default function ReturnsPage() {
@@ -86,7 +87,7 @@ export function ReturnForm({ orderId: initialOrderId, onSave, onCancel }) {
     setError('');
     try {
       if (!orderId.trim()) throw new Error('orderId обовʼязковий');
-      await onSave({ orderId: orderId.trim(), type, reason });
+      await onSave({ orderId: orderId.trim(), type, reason, status: 'confirmed' }); // створює менеджер вручну — це вже підтверджене повернення
     } catch (e) { setError(e.message); }
   }
 

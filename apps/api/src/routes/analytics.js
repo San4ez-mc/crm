@@ -6,7 +6,7 @@ const express = require('express');
 const { db } = require('@crm/db');
 const asyncHandler = require('../middleware/asyncHandler');
 const { parseFrom, parseTo, kyivDayKey, dayRange } = require('../lib/dateRange');
-const { loadExpenseMap, marginPerOrderItem, cogsAt, itemUnit, itemPieces, REAL_SALE_ORDER_WHERE, ORDER_PLACED_WHERE, LEAD_WHERE, placedAtOf } = require('../lib/margin');
+const { loadExpenseMap, marginPerOrderItem, cogsAt, itemUnit, itemPieces, REAL_SALE_ORDER_WHERE, ORDER_PLACED_WHERE, LEAD_WHERE, placedAtOf, isReturnedOrder } = require('../lib/margin');
 const { ensureFreshUsdRate, rowToUAH, adSpendUAHByProduct } = require('../lib/currency');
 const { unlinkedRow } = require('../lib/unlinkedRow');
 const { ValidationError } = require('@crm/errors');
@@ -183,7 +183,7 @@ router.get('/analytics/managers', asyncHandler(async (req, res) => {
   const expenseByProduct = await loadExpenseMap(req.tenant.id);
   const orders = await db.order.findMany({
     where: { tenantId: req.tenant.id, ...ORDER_PLACED_WHERE, ...placedWhere(from, to, req.query.placedBy) },
-    select: { placedBy: true, isRefused: true, placedAt: true, createdAt: true, returns: { select: { id: true } }, items: { select: { productId: true, price: true, quantity: true, components: true } } },
+    select: { placedBy: true, isRefused: true, placedAt: true, createdAt: true, returns: { select: { id: true, type: true, status: true } }, stage: { select: { name: true } }, items: { select: { productId: true, price: true, quantity: true, components: true } } },
   });
   const rows = new Map();
   for (const o of orders) {
@@ -191,7 +191,7 @@ router.get('/analytics/managers', asyncHandler(async (req, res) => {
     const r = rows.get(key) || { manager: key, orders: 0, refused: 0, returned: 0, revenue: 0, margin: 0, managerPay: 0 };
     r.orders++;
     if (o.isRefused) r.refused++;
-    else if (o.returns.length) r.returned++;
+    else if (isReturnedOrder(o)) r.returned++;
     else {
       const at = placedAtOf(o);
       for (const it of o.items) {
@@ -285,7 +285,7 @@ router.get('/analytics/daily', asyncHandler(async (req, res) => {
     db.dayForecast.findMany({ where: { tenantId: tenant.id, ...(to ? { date: { lte: dayRange(from, to).lte } } : {}) }, orderBy: { date: 'asc' } }),
     db.order.findMany({
       where: { tenantId: tenant.id, ...placedWhere(from, to, req.query.placedBy), ...ORDER_PLACED_WHERE },
-      include: { items: true, buyer: { select: { id: true } }, returns: { select: { id: true } } },
+      include: { items: true, buyer: { select: { id: true } }, returns: { select: { id: true, type: true, status: true } }, stage: { select: { name: true } } },
     }),
     db.adSpendDaily.findMany({ where: { ad: { tenantId: tenant.id }, ...(from || to ? { date: dayRange(from, to) } : {}) } }),
     // «Нові повідомлення» = нові розмови з воронки (картки). Раніше — таблиця AdClick, яку з 13.09 ніхто не заповнює (0 записів).
@@ -316,12 +316,12 @@ router.get('/analytics/daily', asyncHandler(async (req, res) => {
     const b = bucket(key);
     b.ordersCount += 1;
     if (order.isRefused) b.refusedCount += 1;
-    else if (order.returns.length > 0) b.returnOrders = (b.returnOrders || 0) + 1; // замовлення цього дня, що вже мають повернення (не відмова)
+    else if (isReturnedOrder(order)) b.returnOrders = (b.returnOrders || 0) + 1; // замовлення цього дня, що вже мають повернення (не відмова)
     // 2026-09-12 (аудит аналітики): "фактичний продаж" — не відмова НА ПРИДБАННІ і без
     // оформленого повернення. ordersCount/refusedCount лишаються по ВСІХ замовленнях
     // (це і є суть "Відсоток відмов, %" — знаменник має включати відмови), а от
     // виручка/маржа/продана кількість нижче — лише по isRealSale, як на "Рекламних витратах".
-    const isRealSale = !order.isRefused && order.returns.length === 0;
+    const isRealSale = !order.isRefused && !isReturnedOrder(order);
 
     let orderMargin = 0;
     for (const item of order.items) {
@@ -367,6 +367,8 @@ router.get('/analytics/daily', asyncHandler(async (req, res) => {
     b.aiCostUsd = (b.aiCostUsd || 0) + Number(lead.aiCostUsd || 0); // токени ШІ-бота у розмовах, що почались цього дня
   }
   for (const ret of returns) {
+    // Лише підтверджені повернення коштів: обмін і неперевірена заявка (status=new) повернення не є (18.12, Edits Олексія про ЗП).
+    if (ret.type !== 'return' || ret.status === 'new') continue;
     const b = bucket(dayKey(ret.createdAt));
     b.returnsCount = (b.returnsCount || 0) + 1;
   }
@@ -495,13 +497,13 @@ router.get('/analytics/daily-orders', asyncHandler(async (req, res) => {
   const expenseByProduct = await loadExpenseMap(req.tenant.id);
   const orders = await db.order.findMany({
     where: { tenantId: req.tenant.id, ...placedWhere(date, date, req.query.placedBy), ...ORDER_PLACED_WHERE },
-    include: { items: true, buyer: { select: { fullName: true, igUsername: true } }, returns: { select: { id: true } }, stage: { select: { name: true } } },
+    include: { items: true, buyer: { select: { fullName: true, igUsername: true } }, returns: { select: { id: true, type: true, status: true } }, stage: { select: { name: true } } },
     orderBy: { placedAt: 'asc' },
   });
   let markupSum = 0, marginSum = 0, countedN = 0, piecesSum = 0;
   const rows = orders.map((o) => {
     const at = placedAtOf(o);
-    const real = !o.isRefused && o.returns.length === 0;
+    const real = !o.isRefused && !isReturnedOrder(o);
     let revenue = 0, cogs = 0, margin = 0;
     const items = o.items.map((it) => {
       const unit = itemUnit(it, expenseByProduct, at);
@@ -514,7 +516,7 @@ router.get('/analytics/daily-orders', asyncHandler(async (req, res) => {
     if (real) { countedN += 1; markupSum += revenue - cogs; marginSum += margin; piecesSum += items.reduce((s, i) => s + i.pieces, 0); }
     return {
       id: o.id, placedAt: at, buyer: (o.buyer && (o.buyer.fullName || o.buyer.igUsername)) || o.contactName || o.contactIg || null, stage: o.stage ? o.stage.name : null,
-      isRefused: !!o.isRefused, hasReturn: o.returns.length > 0, counted: real, revenue, cogs, markup: revenue - cogs, managerPay: revenue - cogs - margin, margin, items,
+      isRefused: !!o.isRefused, hasReturn: isReturnedOrder(o), counted: real, revenue, cogs, markup: revenue - cogs, managerPay: revenue - cogs - margin, margin, items,
     };
   });
   res.json({ ok: true, data: { date, orders: rows, totals: { orders: rows.length, counted: countedN, pieces: piecesSum, markup: markupSum, margin: marginSum, managerPay: markupSum - marginSum } } });
@@ -570,7 +572,7 @@ router.get('/analytics/product-daily', asyncHandler(async (req, res) => {
     db.ad.findMany({ where: { tenantId: tenant.id, productId: String(productId) } }),
     db.order.findMany({
       where: { tenantId: tenant.id, items: { some: { productId: String(productId) } }, ...placedWhere(from, to, req.query.placedBy), ...ORDER_PLACED_WHERE },
-      include: { items: { where: { productId: String(productId) } }, returns: { select: { id: true } } },
+      include: { items: { where: { productId: String(productId) } }, returns: { select: { id: true, type: true, status: true } }, stage: { select: { name: true } } },
     }),
   ]);
   const adIds = ads.map((a) => a.id);
@@ -595,7 +597,7 @@ router.get('/analytics/product-daily', asyncHandler(async (req, res) => {
     b.marginGrossTotal += m; // "Маржа всього" — до врахування відмов/повернень (навмисно гросс)
     // 2026-09-12 (аудит аналітики): "фактична" маржа має виключати і відмову, і повернення —
     // раніше тут перевірялась лише isRefused, повернутий товар усе одно рахувався проданим.
-    if (!order.isRefused && order.returns.length === 0) b.marginNetTotal += m;
+    if (!order.isRefused && !isReturnedOrder(order)) b.marginNetTotal += m;
   }
   // Meta пише суму у $ — конвертуємо в грн одразу тут (та сама логіка, що /analytics/daily).
   for (const spend of spendRows) bucket(dayKey(spend.date)).adSpend += rowToUAH(spend.amount, spend.currency, usdRate);

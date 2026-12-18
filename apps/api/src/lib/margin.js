@@ -137,10 +137,31 @@ function marginPerOrderItem(item, expenseByProduct, isRefused = false, atDate = 
 // 2026-11-11 (Олексій: «замовлень 15, а має бути 14»): картка з покупцем на ранній стадії (Stage.countsAsOrder=false: «Очікуємо дані та оплату» тощо)
 // ще не замовлення — стає ним на стадії «Замовлення прийняте» й далі. Картка без стадії рахується (старі дані).
 const ORDER_PLACED_WHERE = { buyerId: { not: null }, deletedAt: null, NOT: { stage: { countsAsOrder: false } } };
-const REAL_SALE_ORDER_WHERE = { ...ORDER_PLACED_WHERE, isRefused: false, returns: { none: {} } };
+// 2026-12-18 (Edits Олексія 06.11 d442aca5: «щоб бачити реальні цифри, скільки я заробив з урахуванням усіх повернень»): раніше
+// «повернення» = БУДЬ-ЯКИЙ запис Return, а бот створював його вже на слові клієнта «хочу повернути» (222 з 224 записів, усі «нові»;
+// клієнти передумують), і обміни теж — тому справжні цифри занижувались, а повернення, які Олексій переносив у стадію вручну,
+// навпаки не враховувались. Тепер — одне правило на весь CRM: замовлення «повернуте» (виручка/маржа/ЗП не рахуються), коли
+//   • є ПІДТВЕРДЖЕНИЙ менеджером запис «Повернення» (type=return, status confirmed|completed), АБО
+//   • картка стоїть у стадії «Повернення» (менеджер переніс вручну).
+// Обмін гроші не повертає (Олексій: «обміни в CRM новим замовленням не вношу — гроші вже отримав») — продаж лишається в звітах.
+// Не підтверджений запис (status=new) нічого не змінює.
+const RETURNED_STAGE = 'Повернення'; // стара об’єднана стадія «Повернення/обмін» сюди не входить: у ній були й обміни
+const CONFIRMED_RETURN_WHERE = { type: 'return', status: { in: ['confirmed', 'completed'] } };
+const REAL_SALE_ORDER_WHERE = {
+  ...ORDER_PLACED_WHERE,
+  NOT: [{ stage: { countsAsOrder: false } }, { stage: { name: RETURNED_STAGE } }],
+  isRefused: false,
+  returns: { none: CONFIRMED_RETURN_WHERE },
+};
+/** Те саме правило для замовлень, вже вибраних у памʼять: потрібні `returns` (type, status) і `stage` (name). */
+function isReturnedOrder(o) {
+  if (!o) return false;
+  if ((o.returns || []).some((r) => r && r.type === 'return' && (r.status === 'confirmed' || r.status === 'completed'))) return true;
+  return !!(o.stage && o.stage.name === RETURNED_STAGE);
+}
 const LEAD_WHERE = { funnelSessionId: { not: null }, deletedAt: null };
 // Дата замовлення в звітах (2026-10-26, Edits c4fc2dcd) — дата ОФОРМЛЕННЯ (placedAt); createdAt замовлення з розмови — початок розмови.
 // Для карток розмов (LEAD_WHERE) лишається createdAt. placedAt заповнено для всіх замовлень (міграція 20261026010000).
 const placedAtOf = (o) => (o && (o.placedAt || o.createdAt)) || null;
 
-module.exports = { loadExpenseMap, marginPerOrderItem, cogsAt, itemUnit, itemPieces, REAL_SALE_ORDER_WHERE, ORDER_PLACED_WHERE, LEAD_WHERE, placedAtOf };
+module.exports = { loadExpenseMap, marginPerOrderItem, cogsAt, itemUnit, itemPieces, REAL_SALE_ORDER_WHERE, ORDER_PLACED_WHERE, LEAD_WHERE, placedAtOf, isReturnedOrder, CONFIRMED_RETURN_WHERE };
