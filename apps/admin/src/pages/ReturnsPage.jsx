@@ -24,21 +24,41 @@ export default function ReturnsPage() {
     try { await api.updateReturn(id, { status }); load(); } catch (e) { alert(e.message); }
   }
 
+  // Масове видалення записів (18.12, Олексій: прибрати всі обміни і помилково подані ботом повернення перед розрахунком ЗП).
+  // Видаляється лише журнал; стадію картки не чіпаємо — «повернене» в звітах = картка у стадії «Повернення».
+  const [picked, setPicked] = useState([]);
+  const exchanges = (items || []).filter((r) => r.type === 'exchange');
+  const unconfirmed = (items || []).filter((r) => r.status === 'new');
+  async function bulkDelete(body, count, what) {
+    if (!count) return;
+    if (!window.confirm(`Видалити ${count} ${what}?\n\nВидаляються лише записи в цьому списку. Картки замовлень і їхні стадії НЕ змінюються (щоб замовлення перестало вважатись поверненим — перенесіть картку зі стадії «Повернення»). Скасувати не можна.`)) return;
+    try { const r = await api.bulkDeleteReturns(body); setPicked([]); await load(); alert(`Видалено: ${r.data.deleted}`); } catch (e) { alert(e.message); }
+  }
+  const allPicked = items && items.length > 0 && picked.length === items.length;
+
   return (
     <div>
       <PageHeader title="Повернення/обміни" action={<Button onClick={() => setCreating(true)}>+ Повернення</Button>} />
       <ErrorBanner message={error} />
+      {items && items.length > 0 && (
+        <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+          <Button variant="danger" disabled={!picked.length} onClick={() => bulkDelete({ ids: picked }, picked.length, 'вибраних записів')}>Видалити вибрані ({picked.length})</Button>
+          <Button variant="danger" disabled={!exchanges.length} onClick={() => bulkDelete({ scope: 'exchanges' }, exchanges.length, 'записів-обмінів')}>Видалити всі обміни ({exchanges.length})</Button>
+          <Button variant="danger" disabled={!unconfirmed.length} onClick={() => bulkDelete({ scope: 'unconfirmed' }, unconfirmed.length, 'непідтверджених записів (подані ботом, ще не підтверджені менеджером)')}>Видалити всі непідтверджені ({unconfirmed.length})</Button>
+        </div>
+      )}
       {items === null ? null : items.length === 0 ? (
         <EmptyState title="Повернень ще немає" action={<Button onClick={() => setCreating(true)}>+ Повернення</Button>} />
       ) : (
         <Card>
           <table className="w-full text-sm">
             <thead className="border-b border-slate-800 text-left text-xs uppercase text-slate-500">
-              <tr><th className="px-4 py-3">Дата</th><th className="px-4 py-3">Замовлення</th><th className="px-4 py-3">Покупець</th><th className="px-4 py-3">Тип</th><th className="px-4 py-3">Причина</th><th className="px-4 py-3">ТТН повернення</th><th className="px-4 py-3">Статус</th></tr>
+              <tr><th className="px-3 py-3"><input type="checkbox" checked={!!allPicked} onChange={(e) => setPicked(e.target.checked ? items.map((x) => x.id) : [])} /></th><th className="px-4 py-3">Дата</th><th className="px-4 py-3">Замовлення</th><th className="px-4 py-3">Покупець</th><th className="px-4 py-3">Тип</th><th className="px-4 py-3">Причина</th><th className="px-4 py-3">ТТН повернення</th><th className="px-4 py-3">Стадія картки</th><th className="px-4 py-3">Статус</th></tr>
             </thead>
             <tbody>
               {items.map((r) => (
                 <tr key={r.id} className="border-b border-slate-800/60 last:border-0 hover:bg-slate-800/30">
+                  <td className="px-3 py-3"><input type="checkbox" checked={picked.includes(r.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, r.id] : picked.filter((x) => x !== r.id))} /></td>
                   <td className="px-4 py-3 text-slate-400">{formatDate(r.createdAt)}</td>
                   <td className="px-4 py-3"><a className="text-brand-light hover:underline" href={`/orders?open=${r.orderId}`}>#{r.orderId.slice(0, 8)}</a></td>
                   {/* Обмін по розмові без оформленого замовлення (оформлював менеджер у чаті) — покупця нема, показуємо Instagram-контакт картки. */}
@@ -58,6 +78,7 @@ export default function ReturnsPage() {
                     )}
                   </td>
                   <td className="px-4 py-3 tabular-nums text-slate-400">{r.ttn || '—'}</td>
+                  <td className="px-4 py-3 text-slate-400">{r.order?.stage?.name || '—'}</td>
                   <td className="px-4 py-3">
                     <Select value={r.status} onChange={(e) => updateStatus(r.id, e.target.value)} className="!w-auto py-1">
                       {Object.keys(STATUS_LABEL).map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}

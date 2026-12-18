@@ -144,7 +144,8 @@ export const api = {
   refreshOrderTtn: (id) => post(`/orders/${id}/ttn-refresh`),
   deleteOrder: (id) => del(`/orders/${id}`),
 
-  listReturns: () => get('/returns'),
+  listReturns: () => get('/returns?take=2000'),
+  bulkDeleteReturns: (data) => post('/returns/bulk-delete', data),
   createReturn: (data) => post('/returns', data),
   updateReturn: (id, data) => patch(`/returns/${id}`, data),
 

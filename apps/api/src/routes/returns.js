@@ -33,7 +33,7 @@ router.get('/returns', asyncHandler(async (req, res) => {
   const [items, total] = await Promise.all([
     db.return.findMany({
       where: { tenantId: req.tenant.id },
-      include: { order: { include: { buyer: true } } },
+      include: { order: { include: { buyer: true, stage: { select: { name: true } } } } },
       orderBy: { createdAt: 'desc' },
       take: Number(take),
       skip: Number(skip),
@@ -85,6 +85,31 @@ router.patch('/returns/:id', asyncHandler(async (req, res) => {
     await moveToReturnStage(order, ret.type);
   }
   res.json({ ok: true, data: ret });
+}));
+
+// Масове видалення записів (18.12, Олексій: «видалити усі обміни та помилково подані ботом повернення — тоді порахую ЗП»).
+// Видаляється ЛИШЕ журнал Return; стадія картки не змінюється (повернене/продаж у звітах визначає стадія — lib/margin.js).
+// body: { ids: [...] } АБО { scope: 'exchanges' | 'unconfirmed' }. Що саме видалено — у журналі pm2 (для відновлення).
+router.post('/returns/bulk-delete', asyncHandler(async (req, res) => {
+  const { ids, scope } = req.body || {};
+  let where;
+  if (Array.isArray(ids) && ids.length) where = { id: { in: ids.map(String).slice(0, 2000) } };
+  else if (scope === 'exchanges') where = { type: 'exchange' };
+  else if (scope === 'unconfirmed') where = { status: 'new' };
+  else throw new ValidationError('ids: [..] або scope: exchanges | unconfirmed');
+  const rows = await db.return.findMany({ where: { tenantId: req.tenant.id, ...where } });
+  if (!rows.length) return res.json({ ok: true, data: { deleted: 0 } });
+  console.info('[returns] bulk-delete', JSON.stringify({ tenant: req.tenant.id, scope: scope || 'ids', rows: rows.map((r) => ({ id: r.id, orderId: r.orderId, type: r.type, status: r.status, source: r.source, ttn: r.ttn, reason: r.reason, exchangeFor: r.exchangeFor, createdAt: r.createdAt })) }));
+  const del = await db.return.deleteMany({ where: { tenantId: req.tenant.id, id: { in: rows.map((r) => r.id) } } });
+  res.json({ ok: true, data: { deleted: del.count } });
+}));
+
+router.delete('/returns/:id', asyncHandler(async (req, res) => {
+  const existing = await db.return.findFirst({ where: { id: req.params.id, tenantId: req.tenant.id } });
+  if (!existing) throw new NotFoundError('Return', req.params.id);
+  console.info('[returns] delete', JSON.stringify({ tenant: req.tenant.id, id: existing.id, orderId: existing.orderId, type: existing.type, status: existing.status, source: existing.source }));
+  await db.return.delete({ where: { id: existing.id } });
+  res.json({ ok: true, data: { deleted: 1 } });
 }));
 
 module.exports = router;

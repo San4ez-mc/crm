@@ -12,8 +12,8 @@ export const DELIVERY = {
 export function deliveryStatusOf(o) {
   if (!o) return 'awaiting';
   if (o.isRefused) return 'refused';
-  // Не підтверджений менеджером запис (status=new — бот лише зафіксував бажання клієнта) повернення не є (18.12).
-  if (Array.isArray(o.returns) && o.returns.some((r) => r && r.status !== 'new')) return 'returned';
+  // «Повернення» = картка у стадії «Повернення» (одне правило з lib/margin.js; 18.12): перенесли в іншу стадію — знову звичайний статус посилки.
+  if (o.stage && o.stage.name === 'Повернення') return 'returned';
   const st = String(o.ttnStatus || '').toLowerCase();
   const stage = String((o.stage && o.stage.name) || '').toLowerCase();
   if (/відмов/.test(st)) return 'refused';
